@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 )
 
 type server struct {
-	store  *Store
-	nodeID string
+	store   *Store
+	nodeID  string
+	service *Service
 
 	dockerCli ContainerRuntime
 }
@@ -28,6 +31,29 @@ func (s *server) listContainersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	containers := containersResponse{Containers: items}
+	if err := json.NewEncoder(w).Encode(containers); err != nil {
+		http.Error(w, "failed to encode response", http.StatusInternalServerError)
+	}
+}
+
+type containerDetailsResponse struct {
+	Containers []Container `json:"containers"`
+}
+
+func (s *server) listContainerDetailsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+	items, err := s.dockerCli.ListContainers()
+
+	if err != nil {
+		log.Printf("failed to list containers: %v", err) // Логируем реальную ошибку в консоль
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{
+			"error": "failed to list containers",
+		})
+		return
+	}
+	containers := containerDetailsResponse{Containers: items}
 	if err := json.NewEncoder(w).Encode(containers); err != nil {
 		http.Error(w, "failed to encode response", http.StatusInternalServerError)
 	}
@@ -137,4 +163,43 @@ func (s *server) handleDeleteContainer(w http.ResponseWriter, r *http.Request) {
 
 	// Успешное удаление без тела ответа
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) serviceHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+
+	items, err := s.dockerCli.ListContainers()
+	if err != nil {
+		log.Printf("failed to list containers: %v", err) // Логируем реальную ошибку в консоль
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{
+			"error": "failed to list containers",
+		})
+		return
+	}
+	items = SelectContainers(items, s.service.Selector)
+
+	for _, cont := range items {
+		if len(cont.Address) > 0 {
+			targetURL, err := url.Parse("http://" + cont.Address)
+			if err != nil {
+				http.Error(w, "Invalid target URL", http.StatusInternalServerError)
+				return
+			}
+
+			r.URL.Path = "/"
+			r.URL.RawPath = ""
+			log.Printf("Service selected: %s -> %s", cont.Name, cont.Address)
+			proxy := httputil.NewSingleHostReverseProxy(targetURL)
+			proxy.ServeHTTP(w, r)
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusServiceUnavailable)
+	json.NewEncoder(w).Encode(map[string]string{
+		"error": "failed to list containers",
+	})
 }

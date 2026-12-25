@@ -18,6 +18,22 @@ func NewClusterRuntime(nodes ...ContainerRuntime) *ClusterRuntime {
 
 // List отправляет GET /containers и ожидает статус 200 OK.
 // Примечание: замените []Container на точный возвращаемый тип вашего интерфейса ContainerRuntime.
+func (r *ClusterRuntime) ListContainers() ([]Container, error) {
+
+	var allContainers []Container
+
+	for i, agent := range r.nodes {
+		containers, err := agent.ListContainers()
+		if err != nil {
+			// Оборачиваем ошибку с указанием индекса агента для упрощения отладки
+			return nil, fmt.Errorf("agent %d failed to list containers: %w", i, err)
+		}
+		allContainers = append(allContainers, containers...)
+	}
+
+	return allContainers, nil
+}
+
 func (r *ClusterRuntime) List() ([]string, error) {
 
 	var allContainers []string

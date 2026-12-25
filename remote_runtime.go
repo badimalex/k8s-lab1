@@ -38,6 +38,28 @@ type createRequest struct {
 
 // List отправляет GET /containers и ожидает статус 200 OK.
 // Примечание: замените []Container на точный возвращаемый тип вашего интерфейса ContainerRuntime.
+func (r *RemoteRuntime) ListContainers() ([]Container, error) {
+	resp, err := r.client.Get(r.baseURL + "/containers/details")
+	if err != nil {
+		return nil, fmt.Errorf("ошибка при выполнении GET /containers: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("неожиданный статус %d (ожидался 200): %s", resp.StatusCode, string(body))
+	}
+
+	var container containerDetailsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&container); err != nil {
+		return nil, fmt.Errorf("ошибка декодирования ответа списка контейнеров: %w", err)
+	}
+
+	return container.Containers, nil
+}
+
+// List отправляет GET /containers и ожидает статус 200 OK.
+// Примечание: замените []Container на точный возвращаемый тип вашего интерфейса ContainerRuntime.
 func (r *RemoteRuntime) List() ([]string, error) {
 	resp, err := r.client.Get(r.baseURL + "/containers")
 	if err != nil {

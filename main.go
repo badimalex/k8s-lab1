@@ -44,11 +44,20 @@ func main() {
 
 	var srv *server
 	if *mode == "control" {
+
+		s := &Service{
+			Name: "nginx",
+			Selector: map[string]string{
+				"app": "nginx",
+			},
+			TargetPort: 80,
+		}
+
 		// Пока оставляем адрес первого агента по умолчанию
 		nodeAgent1 := NewRemoteRuntime("http://127.0.0.1:8081")
 		nodeAgent2 := NewRemoteRuntime("http://127.0.0.1:8082")
 		cluster := NewClusterRuntime(nodeAgent1, nodeAgent2)
-		srv = &server{dockerCli: cluster, store: store}
+		srv = &server{dockerCli: cluster, store: store, service: s}
 		runController(context.Background(), store, cluster)
 	} else {
 		dockerCli := NewDockerCLI(*node)
@@ -59,6 +68,9 @@ func main() {
 	mux.HandleFunc("DELETE /containers/{name}", srv.handleDeleteContainer)
 
 	mux.HandleFunc("GET /containers", srv.listContainersHandler)
+	mux.HandleFunc("GET /containers/details", srv.listContainerDetailsHandler)
+
+	mux.HandleFunc("GET /services/nginx", srv.serviceHandler)
 
 	if *mode == "control" {
 		mux.HandleFunc("GET /deployments", srv.handleGetDeployments)
